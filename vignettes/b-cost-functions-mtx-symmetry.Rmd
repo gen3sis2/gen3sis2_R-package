@@ -1,6 +1,6 @@
 ---
-title: "2.1 Creating spaces: cost functions and matrices symmetry"
-subtitle: "all you need to know about how to write nice cost functions and how to make dispersal harder in specific directions"
+title: "2.1 Creating spaces: Cost functions and distance matrix symmetry"
+subtitle: "Representing spatially variable and directional movement resistance"
 date: "`r format(Sys.time(),  '%d.%m.%Y')`"
 output: rmarkdown::html_vignette
 vignette: >
@@ -29,7 +29,7 @@ In *gen3sis2* the symmetry of the distance matrices are straightforward controll
 
 # Starting simple: a cost function anatomy
 
-In *gen3sis2*, users can (and are encouraged to) construct a multitude of cost functions. Cost functions must adhere to a few rules: (1) they must follow R syntax; (2) they must return a positive, non-zero single numerical value, or *Inf*; (3) This value must represent the movement cost per unit distance and not the total cost between two cells; (4) *Inf* cost will be translated to no connection between cells; (4) Two arguments called *source* and *dest* are supplied and can be used by the function. The *gen3sis2* backbone provides users with *source* and *dest* as lists which contains the following information about the source and the destination cells:
+In *gen3sis2*, users can (and are encouraged to) construct a multitude of cost functions. Cost functions must adhere to a few rules: (1) they must follow R syntax; (2) they must return a positive, non-zero single numerical value, or *Inf*; (3) This value must represent the movement cost per unit distance and not the total cost between two cells; (4) *Inf* cost will be translated to no connection between cells; (5) if present a decision has to be made how missing values (i.e. non-habitable cells) are handled (6) Two arguments called *source* and *dest* are supplied and can be used by the function. The *gen3sis2* backbone provides users with *source* and *dest* as lists which contains the following information about the source and the destination cells:
 
 a.  "index": Integer cell index
 
@@ -57,7 +57,7 @@ cost_function <- function(source, dest){
 If both the source and destination cell are habitable, the movement cost by unit it 1/1000, but it either of the cells
 is not habitable the costs is twice as much. Costs are divided by 1000 in this particular cost function because 
 distances have been calculated in meters. This is the default if the input raster is supplied in longitude and latitude
-coordinates such as under crs = "EPSG:4236". The user therefore needs to appropriately re-scale distances according to their other functions such as 'get_dispersal_values()'.
+coordinates such as under crs = "EPSG:4326" to convert movement costs into kilometers. The user therefore needs to appropriately re-scale distances according to their other functions such as 'get_dispersal_values()'.
 
 Now, imagine a scenario in which we have two cells with temperature and air humidity information:
 
@@ -71,7 +71,7 @@ source <- list(
 
 dest <- list(
   index = 2,
-  coordinates = c("x "= 0,"y" = 1),
+  coordinates = c("x" = 0,"y" = 1),
   value = c("temperature" = 35, "humidity" = 25),
   habitable = TRUE
 )
@@ -81,9 +81,13 @@ Inside the cost function, all information can be accessed using list syntax, wit
 
 ```{r}
 cost_function <- function(source, dest){
+  if (!all(source$habitable, dest$habitable)) {
+    return(Inf)
+  }
+  
   temp_difference <- abs(source$value["temperature"] - dest$value["temperature"])
-  mean_humidity <- (source$value["air_humidity"] + dest$value["air_humidity"])/2
-  cost <- 0.1 + temp_difference/mean_humidity
+  mean_humidity <- mean(c(source$value["humidity"], dest$value["humidity"]))
+  cost <- 1 + temp_difference/mean_humidity
   
   return(cost)
 }
@@ -91,16 +95,22 @@ cost_function <- function(source, dest){
 cost_function(source, dest)
 ```
 
+*Inf* is returned here to handle the potential absence of temperature or humidity data, making a cell
+uninhabitable. Users should evaluate how they would handle crossing uninhabitable cells.
+
 # Getting complex: adding additional information
 
 One possibility to make more complex cost functions is to implement additional information, variables, or criteria
-that determine the cost per unit. To illustrate this, let's add a threshold distance to control cost values:
+that determine the cost per unit. To illustrate this, let's add a scalar distance to control cost values:
 
 ```{r}
 cost_function <- function(source, dest){
-  temperature_threshold <- 5
+  if (!all(source$habitable, dest$habitable)) {
+    return(Inf)
+  }
+  temperature_scale <- 5
   temp_difference <- abs(source$value["temperature"] - dest$value["temperature"])
-  cost <- 0.1 + temp_difference/temperature_threshold
+  cost <- 1 + temp_difference/temperature_scale
   return(cost)
 }
 
@@ -138,15 +148,18 @@ knitr::include_graphics("../man/figures/v2varplot.png")
 
 Am input space can be created using the *create_spaces_raster* function. Files will be saved in a temporary directory, because we are only interested in the distance matrix.
 
-The cost function that will be used is simple: the cost will be defined by the Euclidean distance between source and destination cell temperature just as before. This implies symmetry, because the distance $d$ between cell $A$ and cell $B$ is equal the other way around; i.e., $d(AB)=d(BA)$.
+Below, the cost function again defines movement resistance based on the absolute temperature difference between the source and destination cells. Since the absolute difference is independent of the direction of movement, the resulting distance matrix is symmetric.
 
 ```{r, eval=FALSE}
 library(gen3sis2)
 
 cost_function <- function(source, dest){
-  temperature_threshold <- 5
+  if (!all(source$habitable, dest$habitable)) {
+    return(Inf)
+  }
+  temperature_scale <- 5
   temp_difference <- abs(source$value["temperature"] - dest$value["temperature"])
-  cost <- 0.1 + temp_difference/temperature_threshold
+  cost <- 1 + temp_difference/temperature_scale
   return(cost)
 }
 
@@ -164,14 +177,12 @@ create_spaces_raster(
   cost_function = cost_function,
   directions = 8,
   output_directory = output_directory,
-  full_dists = TRUE,
+  full_dists = FALSE,
   overwrite_output = TRUE,
   verbose = FALSE,
   duration = list(from = -50, to = 0, by = 50, unit = "Myr"),
-  geodynamic = TRUE,
+  geodynamic = TRUE
 )
-
-files_created <- list.files(output_directory, recursive = T)
 
 distances_local <- readRDS(
   file.path(output_directory, "distances_local", "distances_local_0.rds")
@@ -200,11 +211,11 @@ print(get_sparse_value(distances_local, 2000, 2071))
 print(get_sparse_value(distances_local, 2071, 2000))
 ```
 
-As our rasters had 5751 cells, our distance matrix has dimensions of 5751 x 5751, with columns representing source cells and rows representing destination cells. However, not all cells are directly connected. By setting the *directions* argument to 8, we calculated movement costs only between each cell and its 8 immediate neighbors, where present. The symmetry becomes apparent when we consider movement costs in both directions. For example, consider cell 2000 as $A$ and cell 2071 as $B$, where $A$ is located directly above $B$ in the raster. The movement cost from $A \rightarrow B$ is identical to that from $B \rightarrow A$, with both equaling 1086.807.
+As our rasters had 5751 cells, our distance matrix has dimensions of 5751 x 5751, with columns representing source cells and rows representing destination cells. However, not all cells are directly connected. By setting the *directions* argument to 8, we calculated movement costs only between each cell and its 8 immediate neighbors, where present. The symmetry becomes apparent when we consider movement costs in both directions. For example, consider cell 2000 as $A$ and cell 2071 as $B$, where $A$ is located directly below $B$ in the raster. The movement cost from $A \rightarrow B$ is identical to that from $B \rightarrow A$, with both equaling 1086.807.
 
 ## Asymmetrical matrices
 
-Now, consider that for some ecological reasons, the dispersal is influenced by the latitude. For example, dispersing north could be more difficult than going south. To represent this, we will add a rule in the cost function (a if-else conditional): when direction is north, double the *cost_coef*.
+Now, consider that for some ecological reasons, the dispersal is influenced by the latitude. For example, dispersing north could be more difficult than going south. To represent this, we will add a rule in the cost function (a if-else conditional): when direction is north, triple the *cost_coef*.
 
 We can achieve this latitudinal condition by comparing the coordinates of the cells. If the y coordinate of the destination cell is higher than the y coordinate of the source cell, it is going north:
 
@@ -229,14 +240,12 @@ create_spaces_raster(
   cost_function = cost_function,
   directions = 8,
   output_directory = output_directory,
-  full_dists = TRUE,
+  full_dists = FALSE,
   overwrite_output = TRUE,
   verbose = FALSE,
   duration = list(from = -50, to = 0, by = 50, unit = "Myr"),
-  geodynamic = TRUE,
+  geodynamic = TRUE
 )
-
-files_created <- list.files(output_directory, recursive = T)
 
 distances_local <- readRDS(
   file.path(output_directory, "distances_local", "distances_local_0.rds")
@@ -250,7 +259,7 @@ unlink(output_directory, recursive = TRUE)
 
 The matrix still has the same format, however the values changed. For example, now going $A \rightarrow B$ cost 3339.585 (going north), but going $B \rightarrow A$ cost 1113.195 (going south). Moreover, the costs to move south, west and east remained the same, because we did not set any rule to these situation.
 
-## Using external variables can make matrices more interesting
+## Asymmetric movement costs based on environmental gradients
 
 Elevation is another geographical feature that may influence dispersal costs. For example, dispersing to higher elevation may be more costly than to lower elevations. In *gen3sis2*, this geographical context can be easily modeled with asymmetrical cost functions and matrices.
 
@@ -271,14 +280,12 @@ create_spaces_raster(
   cost_function = cost_function,
   directions = 8,
   output_directory = output_directory,
-  full_dists = TRUE,
+  full_dists = FALSE,
   overwrite_output = TRUE,
   verbose = FALSE,
   duration = list(from = -50, to = 0, by = 50, unit = "Myr"),
-  geodynamic = TRUE,
+  geodynamic = TRUE
 )
-
-files_created <- list.files(output_directory, recursive = T)
 
 distances_local <- readRDS(
   file.path(output_directory, "distances_local", "distances_local_0.rds")

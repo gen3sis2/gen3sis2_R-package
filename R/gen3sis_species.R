@@ -61,7 +61,7 @@ create_species <- function(initial_cells, config) {
     "within_site" = within_site
   )
   
-  if (config$flags$ecological_states_enabled) {
+  if (isTRUE(config$flags$ecological_states_enabled)) {
     species[["ecological_states"]] <- matrix(
       NA,
       nrow = num_cells,
@@ -121,10 +121,10 @@ create_species_from_existing <- function(
   return(invisible(new_species))
 }
 
-#' Creates a daughter species at a site still occupied by its parent
+#' Creates one daughter at the site of a sympatric split
 #'
-#' Unlike create_species_from_existing(), this function does not transfer
-#' the focal site away from the parent species.
+#' The split function supplies both populations. The caller removes the
+#' parent from this site only if its returned abundance is zero.
 #'
 #' @param parent_species parent species
 #' @param new_id ID assigned to the daughter species
@@ -158,11 +158,8 @@ create_species_within_site <- function(
   new_species[["traits"]][site, ] <-
     daughter_traits[trait_names]
   
-  # inherit within_state divergence from the parent (which can be set to zero in the config)
-  new_species[["divergence"]][["within_site"]][site] <- 
-    parent_species[["divergence"]][["within_site"]][site]
-  
-  # we're assuming inheritence of ecological states (if they are present)
+  # create_species() already initialises the daughter with zero divergence.
+  # The split function may assign different ecological states to each population.
   if (config$flags$ecological_states_enabled) {
     new_species[["ecological_states"]][site, ] <-
       daughter_ecological_states[colnames(parent_species[["ecological_states"]])]

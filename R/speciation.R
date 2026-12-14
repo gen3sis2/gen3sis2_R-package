@@ -1,28 +1,26 @@
 # Copyright (c) 2020, ETH Zurich
 
-#' Allows the user to define the rate at which geographic clusters accumulate differentiation
-#' with each other.
+#' Allopatric divergence between metapopulations
 #'
-#' @details This function determines the increase in divergence between separated clusters of a species. This function
-#' should return either (i) a single value if there is an homogeneous divergence, or (ii) a matrix indicating the divergence that
-#' should be accumulated between specific pairwise geographic clusters.
+#' @details At each time-step the engine groups the remaining occupied sites
+#' of a species into geographic clusters (metapopulations) using dispersal
+#' distances. A scalar changes divergence only between distinct clusters.
+#' A one-entry matrix is treated as a scalar. In larger matrices, entry
+#' \code{[i, j]} applies to pairs of sites in clusters
+#' \code{i} and \code{j}. Use a zero diagonal to leave changes within a
+#' metapopulation to \code{\link{get_within_cluster_divergence_factor}}.
 #'
-#' The function can either return a single value or a full cluster by cluster matrix. If only one value is returned it will be used
-#' to increment divergence between any given distinct cluster pairs. If a matrix is returned it has to be in the dimension of
-#' cluster x cluster, in which case the divergence values will be increased according to the cluster membership of any cell pairs.
+#' The two spatial updates act on one site-by-site matrix. Sites connected
+#' by a chain of distances at or below \code{divergence_threshold} remain
+#' in the same lineage. Each extra connected component forms one daughter.
 #'
-#' For every time step, the divergence between geographic clusters can increase by a defined number. The divergence values can be
-#' scaled optionally using the species or space information. For instance, the divergence between clusters could be higher under
-#' warmer temperature, or difference in ecological traits could promote faster divergence between clusters.
+#' @param species the parent species after any within-site splits
+#' @param cluster_indices geographic cluster IDs in the order of the occupied sites
+#' @param space the space at the current time-step
+#' @param config the simulation config
 #'
-#' Oppositely, for every time-step, if cluster are merged their divergence is reduced by one (1).
-#'
-#' @param species the species of the current time step
-#' @param cluster_indices an index vector indicating the cluster every occupied site is part of
-#' @param space the space of the current time step
-#' @param config the config of the simulation
-#'
-#' @return a single value or a matrix of divergences between all clusters occurring in clusters_indices
+#' @return A numeric increment per time-step or a cluster-by-cluster matrix
+#' of increments in cluster ID order.
 #' @keywords user
 #' @export
 get_divergence_factor <- function(species, cluster_indices, space, config) {
@@ -31,52 +29,93 @@ get_divergence_factor <- function(species, cluster_indices, space, config) {
   )
 }
 
-#' User-specified function determining the rules for within-cluster divergence of populations. 
+#' Parapatric divergence within a metapopulation
 #'
-#' @param abundance named vector of abundances per population
-#' @param traits matrix of traits by population
-#' @param divergence cell by cell divergence matrix for the metapopulation
-#' @param ecological_states matrix of ecological states by population
-#' @param space the space of the current time step
-#' @param config the config of the simulation
+#' @details Called once per geographic cluster with at least two sites,
+#' after \code{\link{get_divergence_factor}}. Positive increments increase
+#' divergence between sites. Negative increments model homogenisation.
+#' Divergence cannot fall below zero. Returning \code{-1} reproduces the
+#' earlier scalar decay of one unit per time-step.
 #'
-#' @return a scalar or site by site matrix of within-metapopulation divergence
+#' @param abundance named vector of abundances by site
+#' @param traits matrix with one row per site
+#' @param divergence site-by-site matrix after the cluster-level update
+#' @param ecological_states matrix with one row per site, or \code{NULL} if disabled
+#' @param space the space at the current time-step
+#' @param config the simulation config
+#'
+#' @return A numeric increment per time-step or a site-by-site matrix of
+#' increments in the same order as \code{divergence}.
 #' @keywords user
 #' @export
-get_within_cluster_divergence_factor <- function(abundance, traits, divergence, ecological_states, space, config){
+get_within_cluster_divergence_factor <- function(
+    abundance, traits, divergence, ecological_states, space, config
+) {
   stop("this function documents the user function interface only, do not use it!")
 }
 
-#' User-specified function determining within-site divergence change
+#' Sympatric divergence within a site
 #'
-#' @param abundance the abundance of the population
-#' @param traits the traits of the population
-#' @param divergence the current divergence within the population
-#' @param ecological_states the current ecological states of the population
-#' @param local_environment the current local environment of the cell
-#' @param config the config of the simulation
+#' @details Define this function together with
+#' \code{\link{apply_within_site_speciation}} to enable within-site splits.
+#' The engine adds the returned increment to the population's current score
+#' once per time-step, with a lower bound of zero. A score strictly above
+#' \code{divergence_threshold} triggers one split at that site before
+#' geographic clustering. Returning a constant gives a rate independent
+#' of current divergence. Use \code{divergence} to model feedback explicitly.
 #'
-#' @return an update of divergence of the population
+#' @param abundance the population's abundance at the site
+#' @param traits a one-row matrix of population traits
+#' @param divergence the current within-site divergence score
+#' @param ecological_states named vector of ecological states, or \code{NULL} if disabled
+#' @param local_environment a one-row matrix of environmental values for this site
+#' @param config the simulation config
+#'
+#' @return One numeric increment for the current time-step.
 #' @keywords user
 #' @export
-get_within_site_divergence_factor <- function(abundance,
-                                              traits,
-                                              divergence,
-                                              ecological_states,
-                                              local_environment,
-                                              config
-                                              ) {
+get_within_site_divergence_factor <- function(
+    abundance, traits, divergence, ecological_states, local_environment, config
+) {
   stop("this function documents the user function interface only, do not use it!")
 }
 
-#' User-specified function determining within-site speciation outcome
+#' Set the outcome of a sympatric split at one site
 #'
-#' @param abundance abundance of the parental population
-#' @param traits traits of the parental population
-#' @param ecological_states parental ecological states
-#' @param config the config of the simulation
+#' @details When \code{\link{get_within_site_divergence_factor}} raises
+#' the score above the threshold, this function sets the two populations
+#' at the focal site. Zero parent abundance lets the daughter replace that
+#' population. The parent lineage survives if it still occupies another site.
+#' Positive parent abundance lets the two species overlap at this site.
 #'
-#' @return a list of parent and daughter abundance and traits
+#' Both populations start with zero within-site divergence. Only the
+#' parent's remaining sites enter spatial clustering in this time-step.
+#' The daughter can first speciate in the next time-step.
+#'
+#' @param abundance the parent population's abundance before the split
+#' @param traits named vector of parent traits, including \code{dispersal}
+#' @param ecological_states named vector of ecological states, or \code{NULL} if disabled
+#' @param config the simulation config
+#'
+#' @return A list with entries \code{parent} and \code{daughter}. Each is a
+#' named numeric vector containing \code{abundance}, every trait and each
+#' enabled ecological state. Use positive daughter abundance.
+#'
+#' @examples
+#' # In the config, this example divides the original abundance between species.
+#' apply_within_site_speciation <- function(abundance, traits, ecological_states, config) {
+#'   fraction <- config$user$daughter_fraction
+#'   list(
+#'     parent = c(abundance = abundance * (1 - fraction), traits, ecological_states),
+#'     daughter = c(abundance = abundance * fraction, traits, ecological_states)
+#'   )
+#' }
+#' # Starting with 10 individuals, replace the parent at this site (0 and 10)
+#' # or let both populations remain (6 and 4).
+#' config <- list(user = list(daughter_fraction = 1))
+#' apply_within_site_speciation(10, c(dispersal = 2), NULL, config)
+#' config$user$daughter_fraction <- 0.4
+#' apply_within_site_speciation(10, c(dispersal = 2), NULL, config)
 #' @keywords user
 #' @export
 apply_within_site_speciation <- function(abundance, traits, ecological_states, config) {
@@ -84,57 +123,56 @@ apply_within_site_speciation <- function(abundance, traits, ecological_states, c
 }
 
 #' Orchestrates the speciation of any species alive in the simulation
-#' 
+#'
 #' @param config the current config object
 #' @param data the current data object
 #' @param vars the current vars object
-#' 
+#'
 #' @return an expanded species list including all newly created species
 #' @noRd
 loop_speciation <- function(config, data, vars) {
   if (config$gen3sis$general$verbose >= 3){
     cat(paste("entering speciation module \n"))
   }
-  
-  for (spi in 1:vars$n_sp) {
-    # loop over existing species
-    # get compressed genetic distance for spi
+
+  # Daughters first enter this loop in the next time-step.
+  for (spi in seq_len(vars$n_sp)) {
     species <- data$all_species[[spi]]
 
     if (!length(species[["abundance"]])) {
-      next()
+      next
     }
-    # define occupied cells by species
-    species_presence <- names(species[["abundance"]])
-    # determine within_site divergence & speciation
+
+    # Sympatric speciation occurs within a single site (cell). Resolve it first
+    # because the split can remove the parent from one or more sites.
     if (config$flags$within_site_speciation_enabled) {
       result <- process_within_site_speciation(
-        species = species, 
-        n_sp = vars$n_sp, 
-        n_new_sp_ti = vars$n_new_sp_ti, 
-        n_sp_added_ti = vars$n_sp_added_ti, 
-        ti = vars$ti, 
+        species = species,
+        n_sp = vars$n_sp,
+        n_new_sp_ti = vars$n_new_sp_ti,
+        n_sp_added_ti = vars$n_sp_added_ti,
+        ti = vars$ti,
         space = data$space,
         config = config
       )
       species <- result$species
       vars$n_new_sp_ti <- result$n_new_sp_ti
       vars$n_sp_added_ti <- result$n_sp_added_ti
-      if(length(result$new_species) > 0){
+      if (length(result$new_species) > 0) {
         data$all_species <- append(data$all_species, result$new_species)
-        data$phy <- do.call(rbind, c(list(data$phy), result$phy_new_species))
+        data$phy <- rbind(data$phy, result$phy_new_species)
+      }
+      if (!length(species[["abundance"]])) {
+        data$all_species[[spi]] <- species
+        next
       }
     }
-    
-    if(!length(species[["abundance"]])){
-      data$all_species[[spi]] <- species
-      next
-    }
-    
-    ##calling RCPP function to define physical clusters
-    if (length(species_presence) == 1) {
-      #check if only one cell is occupied
-      clu_geo_spi_ti <- 1
+
+    # Both spatial updates use the same dispersal-connected metapopulations.
+    # Match cluster membership to the remaining parent sites in abundance order.
+    species_presence <- names(species[["abundance"]])
+    if (length(species_presence) == 1L) {
+      cluster_indices <- 1
     } else {
       distances <- config$gen3sis$dispersal$get_dispersal_values(
         length(species_presence),
@@ -147,7 +185,7 @@ loop_speciation <- function(config, data, vars) {
         1:length(species_presence),
         length(species_presence)
       )
-      clu_geo_spi_ti <- Tdbscan_variable(
+      cluster_indices <- Tdbscan_variable(
         data$distance_matrix[
           species_presence[permutation],
           species_presence[permutation],
@@ -156,119 +194,90 @@ loop_speciation <- function(config, data, vars) {
         distances,
         1
       )
-      clu_geo_spi_ti <- clu_geo_spi_ti[order(permutation)]
+      cluster_indices <- cluster_indices[order(permutation)]
     }
 
-    gen_dist_spi <- decompress_divergence(species[["divergence"]])
-    # update genetic distances
-    ifactor <- config$gen3sis$speciation$get_divergence_factor(species, clu_geo_spi_ti, data[["space"]], config)
-
-    # update the between cluster divergence
-    gen_dist_spi <- update_divergence(
-      gen_dist_spi, 
-      clu_geo_spi_ti, 
-      ifactor = ifactor
+    # Allopatric divergence accumulates between isolated metapopulations.
+    # Keep the callback even for one site, as it may draw random values.
+    cluster_increment <- config$gen3sis$speciation$get_divergence_factor(
+      species, cluster_indices, data[["space"]], config
     )
-    
-    # update the within cluster divergence (or homogenisation)
-    if (length(species_presence) > 1) {
-      
-      gen_dist_spi <- update_within_cluster_divergence(
-        divergence = gen_dist_spi,
+    if (length(species_presence) == 1L) {
+      # A single site has no pairs to update or spatial clusters to split.
+      data$all_species[[spi]] <- species
+      next
+    }
+    divergence_matrix <- decompress_divergence(species[["divergence"]])
+    divergence_matrix <- update_divergence(
+      divergence_matrix, cluster_indices, cluster_increment
+    )
+
+    # Parapatric divergence (or homogenisation) acts between sites in the same
+    # metapopulation. The callback sees the matrix after the cluster update.
+    if (anyDuplicated(cluster_indices) > 0L) {
+      divergence_matrix <- update_within_cluster_divergence(
+        divergence = divergence_matrix,
         species = species,
         species_presence = species_presence,
-        cluster_indices = clu_geo_spi_ti,
+        cluster_indices = cluster_indices,
         space = data[["space"]],
         config = config
       )
     }
 
-    gen_dist_spi <- compress_divergence(gen_dist_spi)
-    # Add the within_site divergence back, which was removed in the decompression step
-    # Probably do not have to subset, as the order and cells hasn't changed?
-    gen_dist_spi[["within_site"]] <- species[["divergence"]][["within_site"]][
-      names(gen_dist_spi[["index"]])]
-    
-    species[["divergence"]] <- gen_dist_spi
-    # scan if any cluster exceeds the threshold
-    clu_gen_spi_ti_c <- Tdbscan(
-      gen_dist_spi$compressed_matrix,
+    # Self-distance must be zero, including for a one-site metapopulation.
+    # Within-site divergence is a separate score for each occupied site.
+    diag(divergence_matrix) <- 0
+    divergence <- compress_divergence(divergence_matrix)
+    divergence[["within_site"]] <- species[["divergence"]][["within_site"]][
+      names(divergence[["index"]])
+    ]
+    species[["divergence"]] <- divergence
+
+    # Split once using both spatial updates. Sites connected by a chain of
+    # distances at or below the threshold stay in the same lineage.
+    compressed_clusters <- Tdbscan(
+      divergence$compressed_matrix,
       config$gen3sis$speciation$divergence_threshold,
       1
     )
-    clu_gen_spi_ti <- clu_gen_spi_ti_c[gen_dist_spi$index]
-    n_new_sp <- max(clu_gen_spi_ti) - 1
+    genetic_clusters <- compressed_clusters[divergence$index]
+    n_new_sp <- max(genetic_clusters) - 1
 
     # update count of new species at this time-step
     vars$n_new_sp_ti <- vars$n_new_sp_ti + n_new_sp
 
     if (n_new_sp > 0) {
-      #if a speciation event occurred
       if (config$gen3sis$general$verbose >= 3) {
-        cat(paste("[!]   Wellcome Strange  Thing   [!] \n"))
-        cat(paste(n_new_sp, "speciation event(s) happened \n"))
+        cat(n_new_sp, "new species from spatial divergence\n")
       }
 
-      #attributing the final names of the species in a vector
-      desc_unique <- unique(clu_gen_spi_ti)[-1] +
-        vars$n_sp +
-        vars$n_sp_added_ti -
-        1
-
-      #udpate phy
+      # Cluster 1 keeps the parent ID. Assign new IDs after any local daughters.
+      daughter_ids <- vars$n_sp + vars$n_sp_added_ti + seq_len(n_new_sp)
       data$phy <- rbind(
         data$phy,
         data.frame(
           "Ancestor" = rep(spi, n_new_sp),
-          "Descendent" = desc_unique,
+          "Descendent" = daughter_ids,
           "Speciation.Time" = rep(vars$ti, n_new_sp),
           "Extinction.Time" = rep(vars$ti, n_new_sp),
           "Speciation.Type" = rep("Genetic", n_new_sp)
         )
       )
 
-      #required for proper initialization of new species
-      full_gen_dist <- gen_dist_spi
-      gen_dist_spi$index <- gen_dist_spi$index[clu_gen_spi_ti == 1]
-      ue <- unique(gen_dist_spi$index)
-      gen_dist_spi$compressed_matrix <- gen_dist_spi$compressed_matrix[
-        ue,
-        ue,
-        drop = FALSE
-      ]
-      #update names
-      if (length(ue) > 0) {
-        fullrange <- 1:length(ue)
-        dimnames(gen_dist_spi$compressed_matrix) <- list(fullrange, fullrange)
-        for (i in 1:length(gen_dist_spi$index)) {
-          gen_dist_spi$index[i] <- fullrange[ue == gen_dist_spi$index[i]]
-        }
-      }
-
-      for (desci in desc_unique) {
-        #get the value of current gen_clu
-        tep_clu_gen_desci_index <- which(desc_unique == desci) + 1
-        new_species <- create_species_from_existing(
-          species,
-          desci,
-          names(species[["abundance"]][
-            clu_gen_spi_ti == tep_clu_gen_desci_index
-          ]),
-          config
+      # Each daughter and the parent take their own subset of the same matrix.
+      daughters <- vector("list", n_new_sp)
+      for (i in seq_along(daughter_ids)) {
+        daughters[[i]] <- create_species_from_existing(
+          parent_species = species,
+          new_id = daughter_ids[i],
+          new_cells = species_presence[genetic_clusters == (i + 1L)],
+          config = config
         )
-        data$all_species <- append(data$all_species, list(new_species))
-      } # end loop over descendants
-
-      species <- limit_species_to_cells(
-        species = species,
-        cells = names(species[["abundance"]][clu_gen_spi_ti == 1])
-      )
-
-      #update number of species added
+      }
+      data$all_species <- append(data$all_species, daughters)
+      species <- limit_species_to_cells(species, species_presence[genetic_clusters == 1])
       vars$n_sp_added_ti <- vars$n_sp_added_ti + n_new_sp
-
-      # taking the physical clusters, but removing the already speciated species from spi (i.e. the "mother species")
-      clu_geo_spi_ti <- clu_geo_spi_ti[clu_gen_spi_ti == 1]
     } # end of creating new species
 
     data$all_species[[spi]] <- species
@@ -288,29 +297,22 @@ loop_speciation <- function(config, data, vars) {
 #' @param divergence a divergence matrix
 #' @param cluster_indices a cluster index
 #' @param ifactor the divergence factor by which the clusters distances are to be increased
-#' @param dfactor the homogenisation factor by which the within cluster divergence distances are to be decreased
 #'
 #' @return an updated divergence matrix
 #' @noRd
 update_divergence <- function(divergence, cluster_indices, ifactor) {
-  # update genetic distance
-  if( length(ifactor) == 1 ) {
-    # scalar ifactor
-    # first determine if the sites/clusters belong to the same clusters
-    between_clusters <- outer(cluster_indices, cluster_indices, "!=")
-    # only add the ifactor to divergences from different clusters
-    divergence[between_clusters] <-
-      divergence[between_clusters] + ifactor
+  if (length(ifactor) == 1L) {
+    # A scalar has no effect when every site belongs to one metapopulation.
+    if (any(cluster_indices != cluster_indices[1L])) {
+      between_clusters <- outer(cluster_indices, cluster_indices, "!=")
+      divergence[between_clusters] <- divergence[between_clusters] + ifactor
+    }
   } else {
-    # matrix ifactor
+    # A cluster-level diagonal can also affect distinct sites in that cluster.
     divergence <- divergence + ifactor[cluster_indices, cluster_indices]
-    # it is assumed that the user already modifies the diagonal of the ifactor matrix
-    # this means that the default is likely 0 meaning no change in divergence within clusters
   }
 
-  # Genetic differences can not be negative
   divergence[divergence < 0] <- 0
-  # end updating genetic distance##
   return(divergence)
 }
 
@@ -333,22 +335,18 @@ update_within_cluster_divergence <- function(
     space,
     config
 ) {
-  
-  ecological_states <- NULL
-  if(config$flags$ecological_states_enabled){
-    ecological_states <- species$ecological_states
+
+  ecological_states <- if (config$flags$ecological_states_enabled) {
+    species[["ecological_states"]]
   }
-  
-  for(cluster in unique(cluster_indices)){
-    
+  for (cluster in unique(cluster_indices)) {
     cluster_cells <- species_presence[cluster_indices == cluster]
-    # no within meta-population divergence if there's only one population
-    if(length(cluster_cells) < 2){
+    if (length(cluster_cells) < 2L) {
       next
     }
-    
+
     cluster_divergence <- divergence[cluster_cells, cluster_cells, drop = FALSE]
-    
+
     divergence_update <- config$gen3sis$speciation$
       get_within_cluster_divergence_factor(
         abundance = species$abundance[cluster_cells],
@@ -358,18 +356,25 @@ update_within_cluster_divergence <- function(
         space = space,
         config = config
       )
-    
-    # regardless if the update is a scalar or a matrix addition works
+
     cluster_divergence <- cluster_divergence + divergence_update
     cluster_divergence[cluster_divergence < 0] <- 0
-    diag(cluster_divergence) <- 0
-    
+
     divergence[cluster_cells, cluster_cells] <- cluster_divergence
   }
-  
+
   return(divergence)
 }
 
+
+# Both within-site callbacks need a named vector, even for a single state.
+get_site_ecological_states <- function(species, site) {
+  states <- species[["ecological_states"]]
+  if (is.null(states)) {
+    return(NULL)
+  }
+  stats::setNames(states[site, ], colnames(states))
+}
 
 #' Updates within-site divergence according to the divergence update
 #'
@@ -387,125 +392,16 @@ update_within_site_divergence <- function(divergence, species, space, config) {
         abundance = species$abundance[i],
         traits = species$traits[i, , drop = FALSE],
         divergence = divergence[i],
-        ecological_states = species$ecological_states[i, ],
+        ecological_states = get_site_ecological_states(species, i),
         local_environment = space$environment[i, , drop = FALSE],
         config = config
       )
   }, numeric(1))
   divergence[divergence < 0] <- 0
-  
+
   return(divergence)
 }
 
-
-#' #' Orchestrates within-site speciation
-#' #'
-#' #' Only species that existed at the start of the current time step are
-#' #' evaluated. Species created by spatial or within-site speciation during
-#' #' this time step are not evaluated again.
-#' #'
-#' #' @param config current config object
-#' #' @param data current data object
-#' #' @param vars current vars object
-#' #'
-#' #' @return updated config, data and vars
-#' #' @noRd
-#' loop_within_site_speciation <- function(config, data, vars) {
-#'   if (!is.function(config$gen3sis$speciation$get_within_site_divergence_factor)) {
-#'     return(list(config = config, data = data, vars = vars))
-#'   }
-#'   
-#'   if (config$gen3sis$general$verbose >= 3) {
-#'     cat("entering within-site speciation module\n")
-#'   }
-#'   
-#'   # browser()
-#'   
-#'   for (spi in seq_len(vars$n_sp)) {
-#'     species <- data$all_species[[spi]]
-#'     
-#'     if (!length(species$abundance)) {
-#'       next
-#'     }
-#'     
-#'     # User determines divergence accumulation.
-#'     species$divergence$within_site <- update_within_site_divergence(
-#'       divergence = species$divergence$within_site,
-#'       species = species,
-#'       space = data$space,
-#'       config = config
-#'     )
-#'     
-#'     speciation_sites <- names(species$divergence$within_site)[
-#'       species$divergence$within_site > 
-#'         config$gen3sis$speciation$divergence_threshold
-#'     ]
-#'     
-#'     for (site in speciation_sites) {
-#'       ecological_states <- NULL
-#'       
-#'       if (config$flags$ecological_states_enabled) {
-#'         ecological_states <- as.vector(species$ecological_states[site, , drop = FALSE])
-#'         ecological_state_names <- colnames(species$ecological_states)
-#'         ecological_states <- setNames(ecological_states, ecological_state_names)
-#'       }
-#'       
-#'       trait_names <- colnames(species$traits)
-#'       
-#'       split <- config$gen3sis$speciation$apply_within_site_speciation(
-#'         abundance = as.numeric(species$abundance[site]),
-#'         traits = setNames(as.vector(species$traits[site, , drop = FALSE]), trait_names),
-#'         ecological_states = ecological_states,
-#'         config = config
-#'       )
-#'       
-#'       species$abundance[site] <- split$parent["abundance"]
-#'       species$traits[site, ] <- split$parent[trait_names]
-#'       if (config$flags$ecological_states_enabled){
-#'         species$ecological_states[site, ] <- split$parent[ecological_state_names]
-#'       }
-#'       
-#'       # the offspring will inherit this in "create_species_within_site"
-#'       species$divergence$within_site[site] <- 0
-#'       
-#'       new_id <- vars$n_sp + vars$n_sp_added_ti + 1
-#'       
-#'       daughter <- create_species_within_site(
-#'         parent_species = species,
-#'         new_id = new_id,
-#'         site = site,
-#'         daughter_abundance = split$daughter["abundance"],
-#'         daughter_traits = split$daughter[trait_names],
-#'         daughter_ecological_states = split$daughter[ecological_state_names],
-#'         config = config
-#'       )
-#'       
-#'       data$all_species <- append(data$all_species, list(daughter))
-#'       
-#'       data$phy <- rbind(
-#'         data$phy,
-#'         data.frame(
-#'           Ancestor = spi,
-#'           Descendent = new_id,
-#'           Speciation.Time = vars$ti,
-#'           Extinction.Time = vars$ti,
-#'           Speciation.Type = "Sympatric"
-#'         )
-#'       )
-#'       
-#'       vars$n_new_sp_ti <- vars$n_new_sp_ti + 1
-#'       vars$n_sp_added_ti <- vars$n_sp_added_ti + 1
-#'     }
-#'     # add species back after the loop (e.g. modifications to traits)
-#'     data$all_species[[spi]] <- species
-#'   }
-#'   
-#'   if (config$gen3sis$general$verbose >= 3) {
-#'     cat("exiting within-site speciation module\n")
-#'   }
-#'   
-#'   return(list(config = config, data = data, vars = vars))
-#' }
 
 #' Orchestrates within-site speciation
 #'
@@ -521,94 +417,83 @@ update_within_site_divergence <- function(divergence, species, space, config) {
 #' @param space current space object
 #' @param config current config object
 #'
-#' @return updated species, new species, n_new_sp_ti, and n_sp_added_ti
+#' @return the updated parent, daughters, phylogeny rows and species counts
 #' @noRd
 process_within_site_speciation <- function(species, n_sp, n_new_sp_ti, n_sp_added_ti, ti, space, config) {
-  
+
   species$divergence$within_site <- update_within_site_divergence(
     divergence = species$divergence$within_site,
     species = species,
     space = space,
     config = config
   )
-  
+
   sites <- names(species$divergence$within_site)[
     species$divergence$within_site > config$gen3sis$speciation$divergence_threshold
   ]
-  
-  if(length(sites) == 0){
-    return(list(species = species, new_species = list(), phy_new_species = list(), n_new_sp_ti = n_new_sp_ti, n_sp_added_ti = n_sp_added_ti))
+
+  if (!length(sites)) {
+    return(list(
+      species = species, new_species = list(), phy_new_species = NULL,
+      n_new_sp_ti = n_new_sp_ti, n_sp_added_ti = n_sp_added_ti
+    ))
   }
-  
+
+  # Each site above the threshold produces one daughter, in site order.
   trait_names <- colnames(species$traits)
-  
-  new_species <- phy_new_species <- list()
-  
-  for (site in sites) {
-    ecological_states <- NULL
-    
-    # can this be reduced or removed from the loop?
-    if (config$flags$ecological_states_enabled) {
-      ecological_states <- as.vector(species$ecological_states[site, , drop = FALSE])
-      ecological_state_names <- colnames(species$ecological_states)
-      ecological_states <- setNames(ecological_states, ecological_state_names)
-    }
-    
+  ecological_state_names <- colnames(species$ecological_states)
+  daughter_ids <- n_sp + n_sp_added_ti + seq_along(sites)
+  new_species <- vector("list", length(sites))
+
+  for (i in seq_along(sites)) {
+    site <- sites[i]
     split <- config$gen3sis$speciation$apply_within_site_speciation(
       abundance = as.numeric(species$abundance[site]),
-      traits = setNames(as.vector(species$traits[site, , drop = FALSE]), trait_names),
-      ecological_states = ecological_states,
+      traits = stats::setNames(species$traits[site, ], trait_names),
+      ecological_states = get_site_ecological_states(species, site),
       config = config
     )
-    
+
     species$abundance[site] <- split$parent["abundance"]
     species$traits[site, ] <- split$parent[trait_names]
-    if (config$flags$ecological_states_enabled){
+    if (config$flags$ecological_states_enabled) {
       species$ecological_states[site, ] <- split$parent[ecological_state_names]
     }
-    
-    # the offspring will inherit this in "create_species_within_site"
+
+    # Both populations start with zero within-site divergence after the split.
     species$divergence$within_site[site] <- 0
-    
-    new_id <- n_sp + n_sp_added_ti + 1
-    
-    daughter <- create_species_within_site(
+    new_species[[i]] <- create_species_within_site(
       parent_species = species,
-      new_id = new_id,
+      new_id = daughter_ids[i],
       site = site,
       daughter_abundance = split$daughter["abundance"],
       daughter_traits = split$daughter[trait_names],
       daughter_ecological_states = split$daughter[ecological_state_names],
       config = config
     )
-    
-    new_species <- append(new_species, list(daughter))
-    
-    phy_new_species <- append(
-      phy_new_species,
-      list(
-        data.frame(
-          Ancestor = species$id, # species has an ID right?
-          Descendent = new_id,
-          Speciation.Time = ti,
-          Extinction.Time = ti,
-          Speciation.Type = "Sympatric"
-        )
-      )
-    )
-    
-    n_new_sp_ti <- n_new_sp_ti + 1
-    n_sp_added_ti <- n_sp_added_ti + 1
   }
-  
-  # depending on the configuration, species may be completely or partially 
-  # replaced due to anagenetic speciation (instead of sympatric speciation)
+
+  # Zero parent abundance means local replacement. Positive abundance allows
+  # overlap. Only losing the last occupied site ends the parent lineage.
   species <- limit_species_to_cells(
     species,
     names(species$abundance)[species$abundance > 0]
   )
-  
-  return(list(species = species, new_species = new_species, phy_new_species = phy_new_species, n_new_sp_ti = n_new_sp_ti, n_sp_added_ti = n_sp_added_ti))
+
+  phy_new_species <- data.frame(
+    Ancestor = species$id,
+    Descendent = daughter_ids,
+    Speciation.Time = ti,
+    Extinction.Time = ti,
+    Speciation.Type = "Sympatric"
+  )
+  list(
+    species = species,
+    new_species = new_species,
+    phy_new_species = phy_new_species,
+    n_new_sp_ti = n_new_sp_ti + length(sites),
+    n_sp_added_ti = n_sp_added_ti + length(sites)
+  )
 }
 
 #' Updates the total number of species

@@ -2,7 +2,7 @@
 % Please edit documentation in R/speciation.R
 \name{get_within_site_divergence_factor}
 \alias{get_within_site_divergence_factor}
-\title{User-specified function determining within-site divergence change}
+\title{Sympatric divergence within a site}
 \usage{
 get_within_site_divergence_factor(
   abundance,
@@ -14,22 +14,31 @@ get_within_site_divergence_factor(
 )
 }
 \arguments{
-\item{abundance}{the abundance of the population}
+\item{abundance}{the population's abundance at the site}
 
-\item{traits}{the traits of the population}
+\item{traits}{a one-row matrix of population traits}
 
-\item{divergence}{the current divergence within the population}
+\item{divergence}{the current within-site divergence score}
 
-\item{ecological_states}{the current ecological states of the population}
+\item{ecological_states}{named vector of ecological states, or \code{NULL} if disabled}
 
-\item{local_environment}{the current local environment of the cell}
+\item{local_environment}{a one-row matrix of environmental values for this site}
 
-\item{config}{the config of the simulation}
+\item{config}{the simulation config}
 }
 \value{
-an update of divergence of the population
+One numeric increment for the current time-step.
 }
 \description{
-User-specified function determining within-site divergence change
+Sympatric divergence within a site
+}
+\details{
+Define this function together with
+\code{\link{apply_within_site_speciation}} to enable within-site splits.
+The engine adds the returned increment to the population's current score
+once per time-step, with a lower bound of zero. A score strictly above
+\code{divergence_threshold} triggers one split at that site before
+geographic clustering. Returning a constant gives a rate independent
+of current divergence. Use \code{divergence} to model feedback explicitly.
 }
 \keyword{user}

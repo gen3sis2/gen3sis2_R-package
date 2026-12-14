@@ -12,15 +12,18 @@ apply_ecology(abundance, traits, ecological_states, local_environment, config)
 
 \item{traits}{a named matrix containing the species traits, one row per species}
 
-\item{ecological_states}{a named matrix containing the species ecological states, one row per species}
+\item{ecological_states}{a matrix with one row per ecological state and one
+column per species in abundance order, or \code{NULL} if disabled}
 
 \item{local_environment}{the environmental values for the given site}
 
 \item{config}{the config of the simulation}
 }
 \value{
-an abundance vector with the new abundance values for every species.
-An abundance value of 0 indicates species death, any other values indicates survival.
+A vector of new abundances in the input species order. Zero removes
+the species from this site. To update ecological states as well, return a
+matrix with an \code{abundance} row and one row per named state. Keep the
+columns in the same species order as \code{abundance}.
 }
 \description{
 Allows the user to define the ecological consequences for species within each site,

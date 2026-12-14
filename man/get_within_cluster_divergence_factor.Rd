@@ -2,7 +2,7 @@
 % Please edit documentation in R/speciation.R
 \name{get_within_cluster_divergence_factor}
 \alias{get_within_cluster_divergence_factor}
-\title{User-specified function determining the rules for within-cluster divergence of populations.}
+\title{Parapatric divergence within a metapopulation}
 \usage{
 get_within_cluster_divergence_factor(
   abundance,
@@ -14,22 +14,30 @@ get_within_cluster_divergence_factor(
 )
 }
 \arguments{
-\item{abundance}{named vector of abundances per population}
+\item{abundance}{named vector of abundances by site}
 
-\item{traits}{matrix of traits by population}
+\item{traits}{matrix with one row per site}
 
-\item{divergence}{cell by cell divergence matrix for the metapopulation}
+\item{divergence}{site-by-site matrix after the cluster-level update}
 
-\item{ecological_states}{matrix of ecological states by population}
+\item{ecological_states}{matrix with one row per site, or \code{NULL} if disabled}
 
-\item{space}{the space of the current time step}
+\item{space}{the space at the current time-step}
 
-\item{config}{the config of the simulation}
+\item{config}{the simulation config}
 }
 \value{
-a scalar or site by site matrix of within-metapopulation divergence
+A numeric increment per time-step or a site-by-site matrix of
+increments in the same order as \code{divergence}.
 }
 \description{
-User-specified function determining the rules for within-cluster divergence of populations.
+Parapatric divergence within a metapopulation
+}
+\details{
+Called once per geographic cluster with at least two sites,
+after \code{\link{get_divergence_factor}}. Positive increments increase
+divergence between sites. Negative increments model homogenisation.
+Divergence cannot fall below zero. Returning \code{-1} reproduces the
+earlier scalar decay of one unit per time-step.
 }
 \keyword{user}

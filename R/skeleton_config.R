@@ -129,20 +129,35 @@ get_dispersal_values <- function(n, species, space, config) {
 #### Speciation ####
 #------------------#
 
-# threshold for genetic distance after which a speciation event takes place.
+# Sites at or below this genetic distance remain connected.
+# Within-site splits require a score strictly above the same threshold.
 divergence_threshold = NULL
 
-# factor by which the divergence is increased between geographically isolated population.
-# can also be a matrix between the different population clusters.
+# Allopatric divergence between isolated metapopulations.
+# Return a scalar or a cluster-by-cluster matrix in cluster ID order.
 get_divergence_factor <- function(species, cluster_indices, space, config) {
   stop("calculate divergence factor here")
 }
 
-# factor by which the divergence within geographically isolated clusters is either increased or decreased.
-# can return a scalar (e.g. -1 as the default) or a matrix.
-get_within_cluster_divergence_factor <- function(species, species_presence, cluster_indices, divergence, space, config){
+# Parapatric divergence between sites in one metapopulation.
+# Return a scalar or a site-by-site matrix. Use -1 for the earlier scalar decay.
+get_within_cluster_divergence_factor <- function(
+    abundance, traits, divergence, ecological_states, space, config
+) {
   stop("calculate within-cluster divergence here")
 }
+
+# Optional sympatric speciation within a site (cell). Define both functions
+# to enable it. Local splits run first, so geographic clusters contain only
+# the remaining parent sites. See ?apply_within_site_speciation for examples.
+# get_within_site_divergence_factor <- function(
+#     abundance, traits, divergence, ecological_states, local_environment, config
+# ) {
+#   stop("return the within-site divergence increment for this time-step")
+# }
+# apply_within_site_speciation <- function(abundance, traits, ecological_states, config) {
+#   stop("return named parent and daughter vectors for this site")
+# }
 
 #-----------------------#
 #### Trait Evolution ####

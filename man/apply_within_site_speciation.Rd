@@ -2,23 +2,52 @@
 % Please edit documentation in R/speciation.R
 \name{apply_within_site_speciation}
 \alias{apply_within_site_speciation}
-\title{User-specified function determining within-site speciation outcome}
+\title{Set the outcome of a sympatric split at one site}
 \usage{
 apply_within_site_speciation(abundance, traits, ecological_states, config)
 }
 \arguments{
-\item{abundance}{abundance of the parental population}
+\item{abundance}{the parent population's abundance before the split}
 
-\item{traits}{traits of the parental population}
+\item{traits}{named vector of parent traits, including \code{dispersal}}
 
-\item{ecological_states}{parental ecological states}
+\item{ecological_states}{named vector of ecological states, or \code{NULL} if disabled}
 
-\item{config}{the config of the simulation}
+\item{config}{the simulation config}
 }
 \value{
-a list of parent and daughter abundance and traits
+A list with entries \code{parent} and \code{daughter}. Each is a
+named numeric vector containing \code{abundance}, every trait and each
+enabled ecological state. Use positive daughter abundance.
 }
 \description{
-User-specified function determining within-site speciation outcome
+Set the outcome of a sympatric split at one site
+}
+\details{
+When \code{\link{get_within_site_divergence_factor}} raises
+the score above the threshold, this function sets the two populations
+at the focal site. Zero parent abundance lets the daughter replace that
+population. The parent lineage survives if it still occupies another site.
+Positive parent abundance lets the two species overlap at this site.
+
+Both populations start with zero within-site divergence. Only the
+parent's remaining sites enter spatial clustering in this time-step.
+The daughter can first speciate in the next time-step.
+}
+\examples{
+# In the config, this example divides the original abundance between species.
+apply_within_site_speciation <- function(abundance, traits, ecological_states, config) {
+  fraction <- config$user$daughter_fraction
+  list(
+    parent = c(abundance = abundance * (1 - fraction), traits, ecological_states),
+    daughter = c(abundance = abundance * fraction, traits, ecological_states)
+  )
+}
+# Starting with 10 individuals, replace the parent at this site (0 and 10)
+# or let both populations remain (6 and 4).
+config <- list(user = list(daughter_fraction = 1))
+apply_within_site_speciation(10, c(dispersal = 2), NULL, config)
+config$user$daughter_fraction <- 0.4
+apply_within_site_speciation(10, c(dispersal = 2), NULL, config)
 }
 \keyword{user}

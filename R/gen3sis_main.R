@@ -251,18 +251,10 @@ run_simulation <- function(
     if (verbose >= 2) {
       cat("speciation \n")
     }
-    # the within-site speciation loop
-    # val <- loop_within_site_speciation(val$config, val$data, val$vars)
-    
-    # note that we're not taking into account the new within-site species for the 
-    # next loop (although they wouldn't be able to speciate or accumulate between-cluster)
-    # divergence regardless.
-    
-    # the base speciation loop for between and within cluster speciation
+    # Within-site splits and spatial divergence share one pass over the parents.
     val <- loop_speciation(val$config, val$data, val$vars)
 
-    
-    # updates to take into account new species
+    # Include daughters in dispersal, trait evolution and ecology this time-step.
     val <- update1.n_sp.all_geo_sp_ti(val$config, val$data, val$vars)
     val <- update2.n_sp_alive.geo_sp_ti(val$config, val$data, val$vars)
 

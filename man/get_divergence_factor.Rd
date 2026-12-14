@@ -2,40 +2,37 @@
 % Please edit documentation in R/speciation.R
 \name{get_divergence_factor}
 \alias{get_divergence_factor}
-\title{Allows the user to define the rate at which geographic clusters accumulate differentiation
-with each other.}
+\title{Allopatric divergence between metapopulations}
 \usage{
 get_divergence_factor(species, cluster_indices, space, config)
 }
 \arguments{
-\item{species}{the species of the current time step}
+\item{species}{the parent species after any within-site splits}
 
-\item{cluster_indices}{an index vector indicating the cluster every occupied site is part of}
+\item{cluster_indices}{geographic cluster IDs in the order of the occupied sites}
 
-\item{space}{the space of the current time step}
+\item{space}{the space at the current time-step}
 
-\item{config}{the config of the simulation}
+\item{config}{the simulation config}
 }
 \value{
-a single value or a matrix of divergences between all clusters occurring in clusters_indices
+A numeric increment per time-step or a cluster-by-cluster matrix
+of increments in cluster ID order.
 }
 \description{
-Allows the user to define the rate at which geographic clusters accumulate differentiation
-with each other.
+Allopatric divergence between metapopulations
 }
 \details{
-This function determines the increase in divergence between separated clusters of a species. This function
-should return either (i) a single value if there is an homogeneous divergence, or (ii) a matrix indicating the divergence that
-should be accumulated between specific pairwise geographic clusters.
+At each time-step the engine groups the remaining occupied sites
+of a species into geographic clusters (metapopulations) using dispersal
+distances. A scalar changes divergence only between distinct clusters.
+A one-entry matrix is treated as a scalar. In larger matrices, entry
+\code{[i, j]} applies to pairs of sites in clusters
+\code{i} and \code{j}. Use a zero diagonal to leave changes within a
+metapopulation to \code{\link{get_within_cluster_divergence_factor}}.
 
-The function can either return a single value or a full cluster by cluster matrix. If only one value is returned it will be used
-to increment divergence between any given distinct cluster pairs. If a matrix is returned it has to be in the dimension of
-cluster x cluster, in which case the divergence values will be increased according to the cluster membership of any cell pairs.
-
-For every time step, the divergence between geographic clusters can increase by a defined number. The divergence values can be
-scaled optionally using the species or space information. For instance, the divergence between clusters could be higher under
-warmer temperature, or difference in ecological traits could promote faster divergence between clusters.
-
-Oppositely, for every time-step, if cluster are merged their divergence is reduced by one (1).
+The two spatial updates act on one site-by-site matrix. Sites connected
+by a chain of distances at or below \code{divergence_threshold} remain
+in the same lineage. Each extra connected component forms one daughter.
 }
 \keyword{user}

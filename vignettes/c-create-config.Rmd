@@ -116,16 +116,23 @@ get_dispersal_values <- function(n, species, space, config) {
   stop("calculate dispersal values here")
 }
 ### Speciation
-# threshold for genetic distance after which a speciation event takes place.
-divergence_threshold = NULL
-# factor by which the divergence is increased between geographically isolated population.
-# can also be a matrix between the different population clusters.
+# Genetic distances at the threshold still connect sites.
+divergence_threshold <- NULL
+# Allopatric divergence between metapopulations.
 get_divergence_factor <- function(species, cluster_indices, space, config) {
   stop("calculate divergence factor here")
 }
+# Parapatric divergence within a metapopulation.
+get_within_cluster_divergence_factor <- function(
+    abundance, traits, divergence, ecological_states, space, config
+) {
+  stop("calculate within-cluster divergence here")
+}
+# For sympatric speciation, also define get_within_site_divergence_factor
+# and apply_within_site_speciation as described below.
 ### Evolution
 # mutate the traits of a species and return the new traits matrix.
-apply_evolution <- function(species, cluster_indices, space, config) {
+apply_trait_evolution <- function(species, cluster_indices, space, config) {
   stop("mutate species traits here")
 }
 ### Ecology
@@ -250,14 +257,32 @@ hist(rweibull(n, shape = 1.5, scale = 133), col="black")
 >```
 
 ### ***Speciation***
-The speciation iterates over every species separately, registers populations' geographic occupancy (species range), and determines when geographic isolation between population clusters is higher than a user-defined threshold, triggering a lineage splitting event of cladogenesis. The clustering of occupied sites is based on the species' dispersal capacity and the space connection costs. Over time, disconnected clusters gradually accumulate incompatibility, analogous to genetic differentiation. When the divergence between clusters is above the speciation threshold, those clusters become two or more distinct species, and a divergence matrix reset follows. On the other hand, if geographic clusters come into secondary contact before the speciation occurs, they coalesce and incompatibilities are gradually reduced to zero. In our example, speciation takes place after 2 time-steps of isolation and the divergence increase is the same for all species as indicated by *get_divergence_threshold*. Since our space consists of 1 myr time-steps, these 2 time-steps correspond to a span of 2 myr.
+
+The config defines divergence at three spatial scales.
+
+- **Allopatric** divergence acts between metapopulations. Dispersal distances and the cost of moving between occupied sites determine these geographic clusters.
+- **Parapatric** divergence acts between different sites within a metapopulation. Positive increments increase divergence. Negative increments allow populations to become more similar.
+- **Sympatric** divergence accumulates within one site (cell). This optional process can produce a daughter at that site.
+
+In this example, each time-step adds one unit of divergence between isolated metapopulations and removes one unit within a metapopulation, down to zero. These rates are choices in the config.
 
 >```{r eval=FALSE}
-divergence_threshold = 2 
+divergence_threshold <- 2
 get_divergence_factor <- function(species, cluster_indices, space, config) {
-  return(1) 
-  }
+  1
+}
+get_within_cluster_divergence_factor <- function(
+    abundance, traits, divergence, ecological_states, space, config
+) {
+  -1
+}
 >```
+
+**Order within a time-step.** For each parent species the engine first resolves any sympatric splits. It then clusters the sites still occupied by the parent, applies the allopatric update and passes the resulting matrix blocks to the parapatric function. The engine uses both spatial updates in a single split decision. Sites connected by a chain of genetic distances at or below the threshold stay in the same lineage. Two isolated populations starting at zero therefore separate on the third increment of one, when their distance first exceeds two.
+
+**Optional within-site splits.** Define both `get_within_site_divergence_factor()` and `apply_within_site_speciation()` to enable this process. Each site whose score exceeds the threshold produces one daughter. The split function returns a list with two named vectors, `parent` and `daughter`. Each contains `abundance`, all traits including `dispersal`, and any enabled ecological states.
+
+For example, suppose the parent occupies A and B and has abundance 10 at A. Returning 0 for the parent and 10 for the daughter at A leaves the parent at B only. Returning 6 and 4 at A lets both species occupy A and the parent keeps B. The parent lineage ends only if it loses its last site. See `?apply_within_site_speciation` for the example function. Daughters enter dispersal, trait evolution and ecology in the same time-step and can first speciate in the next one.
 
 ### ***Evolution***
 
@@ -265,7 +290,7 @@ In the evolution function, clustered populations (exchanging genes) had their tr
 
 >```{r eval=FALSE}
 # mutate the traits of a species and return the new traits matrix
-apply_evolution <- function(species, cluster_indices, space, config) {
+apply_trait_evolution <- function(species, cluster_indices, space, config) {
   trait_evolutionary_power <- 0.001
   traits <- species[["traits"]]
   cells <- rownames(traits)
@@ -284,7 +309,7 @@ apply_evolution <- function(species, cluster_indices, space, config) {
 >```
 
 ###  ***Ecology***
-The ecology function determines the abundance or presence of the populations in occupied sites of each species. The function iterates over all occupied sites and updates the species population abundances or presences on the basis of local environmental values, updated co-occurrence patterns and species traits. The function takes as input the species abundance, species trait, species divergence and clusters, and the space values. In our example, we calculate abundances in a site based on how close the species is to the site temperature. We scale the values to avoid small numbers and apply a carrying capacity based on aridity and temperature corrected by the area of a site. If abundances are below 1, species are considered extinct, if total abundance in a site is above the carrying capacity, small abundances are removed progressively and randomly distributed across the present species until total abundance is smaller or equal to the carrying capacity.
+The ecology function determines the abundance or presence of the populations in occupied sites of each species. The function iterates over all occupied sites and updates the species population abundances or presences on the basis of local environmental values, updated co-occurrence patterns and species traits. The function receives local abundances, traits, optional ecological states, the local environment and the config. In our example, we calculate abundances in a site based on how close the species is to the site temperature. We scale the values to avoid small numbers and apply a carrying capacity based on aridity and temperature corrected by the area of a site. If abundances are below 1, species are considered extinct, if total abundance in a site is above the carrying capacity, small abundances are removed progressively and randomly distributed across the present species until total abundance is smaller or equal to the carrying capacity.
 
 >```{r eval=FALSE}
 apply_ecology <- function(abundance, traits, ecological_states, local_environment, config) {

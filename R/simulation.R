@@ -15,6 +15,7 @@
 setup_inputs <- function(config, data, vars) {
   data[["inputs"]] <- list()
   spaces_rds <- readRDS(file.path(config$directories$input, "spaces.rds"))
+  check_spaces(spaces_rds)
   spaces <- spaces_rds$env # TODO correct cascade of names... attention to s i.e. space is contained in spaces
   space_names <- names(spaces)
 
@@ -72,132 +73,100 @@ setup_inputs <- function(config, data, vars) {
 #' @return the general vals(config, data, vars) list
 #' @noRd
 setup_variables <- function(config, data, vars) {
-  # time-steps
-  # As time-steps are 0-based, for any spaces with n time-steps, internally they will be indexed
-  # in a sequence {n-1, n-2, n-3, ..., 0}, with n elements. For example, if the spaces has 5 time-steps,
-  # they will be indexed in a sequence {4, 3, 2, 1, 0}. That way the latest time-step will be always 0,
-  # and the earliest time-step will always n-1, what ensures compatibility across all possible situations.
-  # TL;DR: as time-steps are 0-based, i.e., latest must be 0 and earliest must be the length-1
+  space_duration <- data$inputs$duration
+  requested <- config$gen3sis$general$duration
+  duration <- check_time_match(requested, space_duration)
 
-  # --- TODO --- 
-  # all error conditions must be caught in the config check. Invalid values that pass the check must abort the simulation. 
-  # Values that are min/max clamped should be printed, possibly as warnings (e.g. start time outside spaces time window).
-  # Should we change these conditionals below?
-
-
-  zero_base_ts <- (length(data$inputs$timesteps) - 1):0
-
-  # If config's duration$by is problematic, it is setted to 'timestep'.
-  # It prevents any calculation and forces the simulation to overwrite config's duration$from and duration$to
-  # to the earliest and latest available space's time-step.
-  if (is.na(config$gen3sis$general$duration$by) || is.character(config$gen3sis$general$duration$to)) {
-    config$gen3sis$general$duration$by <- "timestep"
-    message(
-      "Config's durantion$by must be numerical. Changing config duration$by to 'timestep'. Assuming spaces' time-step."
-    )
-  } 
-
-  if (is.na(config$gen3sis$general$duration$from) || config$gen3sis$general$duration$unit == "timestep") {
-    # start at the earliest available time-step
-    config$gen3sis$general$duration$from <- length(data[["inputs"]][[
-      "timesteps"
-    ]]) -
-      1
-  } else if (is.character(config$gen3sis$general$duration$from)) {
-    # warns the user and ignores the string, starting at the earliest time-step
-    message(
-      "Config's durantion$from must be numerical. Starting simulation from the first time-step."
-    )
-    config$gen3sis$general$duration$from <- length(data[["inputs"]][[
-      "timesteps"
-    ]]) -
-      1
-  } else if (is.numeric(config$gen3sis$general$duration$from)) {
-    # assumes that the numeric value expresses a "date", not a time-step
-    # e.g.: -2000 means 2000 time units in the past
-
-    # fetch the start_time
-    # convert it from the config time unit to the space time unit
-
-    start_time <- conv_unit(
-      config$gen3sis$general$duration$from,
-      config$gen3sis$general$duration$unit,
-      data$inputs$duration$unit
-    )
-
-    # gets the absolute time for each timesteps in the space
-    # e.g.: {"-10Myr", "-5Myr", "0Myr"} -> {-10, -5, 0}
-    ts_times <- gsub(data$inputs$duration$unit, "", data$inputs$timesteps) |>
-      as.numeric()
-    # gets which time-step is closer in time to the start_time
-    time_distance <- abs(start_time - ts_times)
-    eq_index <- ifelse(
-      length(which(time_distance == min(time_distance))) > 1,
-      which(time_distance == min(time_distance))[1],
-      which(time_distance == min(time_distance))
-    )
-
-    # sets the start_time as the closest time-step in the time
-    config$gen3sis$general$duration$from <- zero_base_ts[which(
-      data$inputs$timesteps == data$inputs$timesteps[eq_index]
-    )]
-    message(
-      "Simulation will start at timestep ",
-      config$gen3sis$general$duration$from,
-      ", ",
-      data$inputs$timesteps[eq_index]
-    )
+  # Callbacks and saved parameters use the config's unit. Keep the requested
+  # end bound even when the last scheduled time falls short of it.
+  for (field in c("from", "to", "by")) {
+    if (is.na(requested[[field]])) {
+      config$gen3sis$general$duration[[field]] <- conv_unit(
+        duration[[field]], duration$unit, requested$unit
+      )
+    }
   }
 
-  if (is.na(config$gen3sis$general$duration$to) || config$gen3sis$general$duration$unit == "timestep") {
-    # ends at the latest available time-step
-    config$gen3sis$general$duration$to <- 0
-  } else if (is.character(config$gen3sis$general$duration$to)) {
-    # ignores the string, warns the user and ends at the latest available time-step
-    config$gen3sis$general$duration$to <- 0
-    message(
-      "Config's durantion$to must be numerical. Ending simulation at the last time-step."
-    )
-  } else if (is.numeric(config$gen3sis$general$duration$to)) {
-    # fetches the end_time and converts from the config time unit to the space time unit
-    end_time <- conv_unit(
-      config$gen3sis$general$duration$to,
-      config$gen3sis$general$duration$unit,
-      data$inputs$duration$unit
-    )
+  # Count complete intervals after the start. From -5 to 0 by 2, we get
+  # two intervals and three dates (-5, -3, -1). Even a window shorter
+  # than one interval includes its starting date.
+  tolerance <- time_tolerance(space_duration)
+  n_intervals <- floor((duration$to - duration$from + tolerance) / duration$by)
+  times <- duration$from + seq.int(0, n_intervals) * duration$by
+  available <- get_space_times(data$inputs$timesteps, duration$unit)
 
-    # gets the absolute time for each timesteps in the space
-    # e.g.: {"-10Myr", "-5Myr", "0Myr"} -> {-10, -5, 0}
-    ts_times <- gsub(data$inputs$duration$unit, "", data$inputs$timesteps) |>
-      as.numeric()
-
-    # gets the closes time-step in time
-    time_distance <- abs(end_time - ts_times)
-    eq_index <- ifelse(
-      length(which(time_distance == min(time_distance))) > 1,
-      which(time_distance == min(time_distance))[1],
-      which(time_distance == min(time_distance))
-    )
-
-    config$gen3sis$general$duration$to <- zero_base_ts[which(
-      data$inputs$timesteps == data$inputs$timesteps[eq_index]
-    )]
-    message(
-      "Simulation will end at timestep ",
-      config$gen3sis$general$duration$to,
-      ", ",
-      data$inputs$timesteps[eq_index]
-    )
+  # A label for zero can read "5.55e-17Myr". Adding the tolerance lets
+  # findInterval() see a label just above the requested date. Check the
+  # distance too, or a missing date could silently use an older environment.
+  positions <- findInterval(times + tolerance, available)
+  positions[positions == 0L] <- NA_integer_
+  missing <- is.na(positions) | abs(available[positions] - times) > tolerance
+  if (any(missing)) {
+    stop("No space is available at the scheduled time ",
+         times[which(missing)[1L]], " ", duration$unit, ". Check the config's duration.")
   }
 
-  # put in start time for create_space
-  vars$ti <- config$gen3sis$general$duration$from
-
-  # flag
+  # The latest space has index zero. Subsetting preserves the original
+  # indices used by distance files, observers and saved simulation states.
+  vars$steps <- length(available) - positions
+  vars$start_timestep <- vars$steps[1L]
+  vars$end_timestep <- vars$steps[length(vars$steps)]
+  vars$ti <- vars$start_timestep
   vars$flag <- "OK"
 
-
   return(list(config = config, data = data, vars = vars))
+}
+
+get_space_times <- function(labels, unit) {
+  if (!length(labels) || anyNA(labels) || !all(endsWith(labels, unit))) {
+    stop("Space time labels must end with the duration unit '", unit, "'.")
+  }
+  times <- suppressWarnings(as.numeric(substr(labels, 1L, nchar(labels) - nchar(unit))))
+  if (any(!is.finite(times)) || is.unsorted(times, strictly = TRUE)) {
+    stop("Space times must be finite and in strictly increasing order.")
+  }
+  times
+}
+
+# Report the schedule in effect after any restart. An early stop later in
+# the simulation has its own cause and does not change this schedule.
+report_simulation_times <- function(steps, inputs, duration) {
+  if (!length(steps)) return(invisible(NULL))
+
+  labels <- inputs$timesteps
+  unit <- inputs$duration$unit
+  tolerance <- time_tolerance(inputs$duration)
+  # Show numerical noise around zero as zero. The original labels still
+  # identify the space columns and remain available to observers.
+  label_at <- function(index) {
+    label <- labels[length(labels) - index]
+    if (abs(get_space_times(label, unit)) <= tolerance) paste0("0", unit) else label
+  }
+  start <- steps[1L]
+  end <- steps[length(steps)]
+  last_label <- label_at(end)
+  message("Simulation will start at time-step ", start, " (", label_at(start),
+          ") and end at time-step ", end, " (", last_label, ")")
+
+  bound <- conv_unit(duration$to, duration$unit, unit)
+  last <- get_space_times(last_label, unit)
+  if (abs(last - bound) <= tolerance) return(invisible(NULL))
+
+  format_time <- function(value) {
+    if (duration$unit == "timestep") as.character(value) else paste(value, duration$unit)
+  }
+  target <- format_time(duration$to)
+  final <- format_time(conv_unit(last, unit, duration$unit))
+  # A different step size can only help if the spaces contain the end date.
+  if (any(abs(get_space_times(labels, unit) - bound) <= tolerance)) {
+    message("The requested end time (to = ", target, ") is not reached from ",
+            format_time(duration$from), " in steps of ", format_time(duration$by),
+            ". The last scheduled time is ", final, ". To include ", target,
+            ", choose a step size that lands on it.")
+  } else {
+    message("The requested end time (to = ", target, ") is unavailable in the spaces. ",
+            "The last scheduled time is ", final, ".")
+  }
 }
 
 
@@ -250,10 +219,11 @@ init_attribute_ancestor_distribution <- function(config, data, vars) {
   data$phy <- data.frame(
     "Ancestor" = rep(1, n_sp), # c(1:n_sp),
     "Descendent" = c(1:n_sp),
-    "Speciation.Time" = config$gen3sis$general$duration$from,
-    "Extinction.Time" = rep(config$gen3sis$general$duration$from, n_sp),
+    "Speciation.Time" = vars$start_timestep,
+    "Extinction.Time" = rep(vars$start_timestep, n_sp),
     "Speciation.Type" = c("ROOT", rep("GENETIC", n_sp - 1)) # "ROOT"
   )
+  
   return(list(config = config, data = data, vars = vars))
 }
 
@@ -268,15 +238,7 @@ init_attribute_ancestor_distribution <- function(config, data, vars) {
 #' @noRd
 init_simulation <- function(config, data, vars) {
   # internal variables
-
-  # sets the 1 by 1 time-steps for simulation
-  # config$gen3sis$general$duration$from -> marks the beginning of the simulation
-  # config$gen3sis$general$duration$to -> marks the end of the simulation
-  # both are calculated in setup_variables()
-  # config's duration$by is not important here, because simulation will follow spaces' time-step
-  # user is always warned if config's and spaces' duration$by are different
-  # the simulation does not automatically correct or scale anything  
-  steps <- (config$gen3sis$general$duration$from:config$gen3sis$general$duration$to)
+  steps <- vars$steps
 
   # create matrix for turnover
   data$turnover <- matrix(
@@ -304,7 +266,8 @@ init_simulation <- function(config, data, vars) {
   #..... add the first species distribution at t0 (t_start)....
   geo_richness[
     rownames(data[["space"]][["coordinates"]]),
-    as.character(config$gen3sis$general$duration$from)
+    #as.character(config$gen3sis$general$duration$from)
+    as.character(vars$start_timestep)
   ] <- get_geo_richness(data$all_species, data[["space"]])
 
   data$geo_richness <- geo_richness
@@ -475,24 +438,26 @@ setup_distance_matrix <- function(config, data, vars) {
 #'
 #' @param config the current config
 #' @param data the current data
-#' @param vars the current vars
+#' @param vars The current simulation variables, including this census index.
+#' @param previous_ti Index of the preceding simulated time-step, or the
+#'   starting index on the first iteration.
 #'
 #' @return the general vals(config, data, vars) list
 #' @noRd
-update_extinction_times <- function(config, data, vars) {
+update_extinction_times <- function(config, data, vars, previous_ti) {
   for (sp in data$all_species) {
+    id <- as.integer(sp[["id"]])
     if (length(sp[["abundance"]])) {
-      data$phy$"Extinction.Time"[as.integer(sp[["id"]])] <- vars$ti - 1
+      # Living lineages carry the index immediately below the current one.
+      data$phy$Extinction.Time[id] <- vars$ti - 1
+    } else if (data$phy$Extinction.Time[id] == previous_ti - 1) {
+      # A survivor at index 6 carries 5. If the next census is at 4 and
+      # the lineage has disappeared, record 4 as its first absence.
+      # Earlier extinctions no longer carry the previous survivor marker.
+      data$phy$Extinction.Time[id] <- vars$ti
     }
   }
   return(list(config = config, data = data, vars = vars))
-  # update turnover
-  #data$turnover[toString(vars$ti),] <- c(vars$n_new_sp_ti, sum(data$phy$"Extinction.Time"==(vars$ti+1)), vars$n_sp_alive)
-
-  # update geo_richness
-  #data$geo_richness[rownames(data[["space"]][["coordinates"]]), as.character(vars$ti)] <- get_geo_richness(data$all_species, data[["space"]])
-  # data$geo_richness <- update.geo.richness(geo_sp_ti=data$geo_sp_ti, ti=vars$ti, geo_richness = data$geo_richness )
-  #data[["eco_by_sp"]] <- get_eco_by_sp(data$all_species)
 }
 
 #--------------------------------#

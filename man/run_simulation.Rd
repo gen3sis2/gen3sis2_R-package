@@ -33,11 +33,12 @@ If save_state="all", save all time-step.
 If save_state="last", saves only last time-step.
 If a vector, saves the desired time-steps (e.g. save_state=c(1,3,5))}
 
-\item{call_observer}{call observer functions.
-If call_observer="all" (default), call all time-steps.
-If call_observer=NA, calls the start and end times.
-If a number "X", call call_observer at x time-steps equally spaced between start and end steps.
-For example, on a simulation with start time of 1 and end time of 20, call_observer=1 calls the observer function at time-steps 1, 11 and 20.}
+\item{call_observer}{When to call the end-of-step observer.
+Use \code{"all"} (the default) for every simulated time-step or \code{NA}
+for the first and last. A nonnegative integer requests that many additional
+observations spaced across the scheduled steps, up to the number available.
+For indices 6, 4, 2 and 0, \code{call_observer = 1} selects 6, 4 and 0.
+Changing the observer frequency leaves the simulation schedule unchanged.}
 
 \item{enable_gc}{enable gc in case of memory shortages}
 
@@ -54,8 +55,14 @@ a summary object containing a minimal summary on simulation and dynamics progres
 Run a simulation in gen3sis and return a summary object possibly saving outputs and plots to the output folder
 }
 \details{
-This function runs a simulation with defined space and config objects.
-Possibly plot and save specified outputs as defined in the end_of_timestep_observer function inside the config object
+The config's \code{duration} selects simulation times from the spaces.
+Missing \code{from}, \code{to} and \code{by} values inherit the corresponding
+times or interval from the spaces, converted to the config's unit.
+Each scheduled time must be available in the spaces. The end time is an
+inclusive bound. For example, from -5 to 0 Myr by 2 Myr runs at -5, -3
+and -1 Myr. With \code{verbose >= 1}, the startup message explains why
+the last scheduled time differs from the requested end.
+Each selected time runs the simulation modules once.
 }
 \examples{
 \donttest{

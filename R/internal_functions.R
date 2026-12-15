@@ -201,77 +201,68 @@ write_nex <- function(phy, label = "sp", output_file) {
 #' @returns The numerical values in "to" unit
 #' @noRd
 conv_unit <- function(x, from, to) {
+  if (from == to) return(x)
   exponents <- c(yr = 0, kyr = 3, Myr = 6, Gyr = 9)
   factor <- 10^(exponents[from] - exponents[to])
   return(x * factor[[1]])
 }
 
-#' Check if time matches between space and config
+# Unit conversion and writing column labels can both round a date.
+# Scale the tolerance with the dates, then cap it at a quarter of one
+# interval so the matching ranges of neighbouring dates never overlap.
+time_tolerance <- function(duration) {
+  scale <- max(abs(c(duration$from, duration$to, duration$by)))
+  min(32 * .Machine$double.eps * scale, duration$by / 4)
+}
+
+#' Resolve config times in the unit used by the spaces
 #'
-#' @param config_duration numeric. The numerical value in "from" unit
-#' @param space_duration character. The unit to convert from
-#'
-#' @returns NULL
+#' @param config_duration Requested bounds and increment, possibly missing.
+#' @param space_duration Temporal extent and resolution of the spaces.
+#' @return The resolved duration in the spaces' unit.
 #' @noRd
-check_time_match <- function(config_duration, space_duration){
-  # preliminary tests
-  is_numerical <- sapply(config_duration[c("from","to","by")], function(x){
-    is.numeric(x)
-  }) |> all()
-  
-  if(!is_numerical){
-    stop("Config's duration$from, duration$to, and duration$by must be numerical.")
-  }
-
-  if(config_duration$by <= 0) {
-    stop("Config's duration$by must be positive.")
-  } 
-  
-  # harmonize time units
-  if(xor(config_duration$unit == "timestep", space_duration$unit == "timestep")){
+check_time_match <- function(config_duration, space_duration) {
+  if (xor(config_duration$unit == "timestep", space_duration$unit == "timestep")) {
     stop("If duration$unit is 'timestep' in either config or spaces, it must be 'timestep' in the other as well.")
-  } 
-
-  if (config_duration$unit != space_duration$unit){
-    warning("Config's and spaces' duration$unit are different. Config's duration by will be converted.")
-    config_duration[c("from","to","by")] <- lapply(config_duration[c("from","to","by")], function(x){
-      conv_unit(x, config_duration$unit, space_duration$unit)
-    })
-    config_duration$unit <- space_duration$unit
   }
 
-  # check temporal bonds
-  if(config_duration$by > (config_duration$to-config_duration$from)){
-    stop("Config's duration$by cannot be greater than total config's time range.")
+  # Convert only explicit config values into the spaces' unit. With
+  # by = NA, a 1 kyr interval in the spaces means 0.001 Myr in the config.
+  duration <- space_duration
+  for (field in c("from", "to", "by")) {
+    value <- config_duration[[field]]
+    if (length(value) != 1L || is.nan(value) ||
+        (!is.na(value) && (!is.numeric(value) || !is.finite(value)))) {
+      stop("Config's duration$", field, " must be a finite number or NA.")
+    }
+    if (!is.na(value)) {
+      duration[[field]] <- conv_unit(value, config_duration$unit, space_duration$unit)
+    }
   }
 
-  if(any(
-    config_duration$from < space_duration$from,
-    config_duration$to > space_duration$to,
-    config_duration$from > config_duration$to
-  )){
+  if (duration$by <= 0) {
+    stop("Config's duration$by must be positive.")
+  }
+  if (config_duration$unit != space_duration$unit) {
+    warning("Config times are converted from ", config_duration$unit,
+            " to ", space_duration$unit, " to match the spaces.")
+  }
+
+  # Converting 700 kyr to Myr can yield a value just above an inherited 0.7.
+  tolerance <- time_tolerance(space_duration)
+  if (duration$from < space_duration$from - tolerance ||
+      duration$to > space_duration$to + tolerance ||
+      duration$from - duration$to > tolerance) {
     stop("Config's temporal resolution is out of bounds. Check config's duration.")
   }
 
-  if(config_duration$by < space_duration$by){
-    stop("Cannot subset spaces' timesteps. Config's duration$by must be equal or greater than spaces' duration$by.")
+  if (duration$by < space_duration$by - tolerance) {
+    stop("Config's duration$by must be at least as large as the spaces' duration$by.")
   }
-  
-  # computes time proportion
-  time_proportion <- config_duration$by/space_duration$by
-
-  if(time_proportion != 1){
-    text_warn <- paste0(
-        "--- TIME-STEP MISMATCH ---\n  ",
-        "Config's duration$by is ",
-        time_proportion, " ",
-        "times the spaces' duration$by.\n  ",
-        "Spaces' time-steps will be subsetted.\n  ",
-        "Read more about time-scaling in the respective vignette."
-      )
-    message(text_warn)
-    warning(text_warn)
+  if (duration$by > space_duration$by + tolerance) {
+    warning("Each simulation step spans ", duration$by / space_duration$by,
+            " space intervals. Process rates are not rescaled automatically.")
   }
 
-  return(config_duration)
+  return(duration)
 }

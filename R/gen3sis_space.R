@@ -148,7 +148,10 @@ check_spaces <- function(spaces = NULL) {
     stop("Spaces' duration$from, duration$to, and duration$by must be numerical.")
   }
 
-  if(spaces$meta$duration$by > (spaces$meta$duration$to-spaces$meta$duration$from)){
+  # A single interval from -0.3 to -0.2 can measure just under 0.1
+  # after subtraction. Allow the same round-off as in the simulation.
+  duration <- spaces$meta$duration
+  if (duration$by > duration$to - duration$from + time_tolerance(duration)) {
     stop("Spaces' duration$by cannot be greater than total spaces' time range.")
   }
 

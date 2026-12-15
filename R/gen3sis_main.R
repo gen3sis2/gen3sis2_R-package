@@ -44,8 +44,14 @@
 
 #' Run a simulation in gen3sis and return a summary object possibly saving outputs and plots to the output folder
 #'
-#' @details This function runs a simulation with defined space and config objects.
-#' Possibly plot and save specified outputs as defined in the end_of_timestep_observer function inside the config object
+#' @details The config's \code{duration} selects simulation times from the spaces.
+#' Missing \code{from}, \code{to} and \code{by} values inherit the corresponding
+#' times or interval from the spaces, converted to the config's unit.
+#' Each scheduled time must be available in the spaces. The end time is an
+#' inclusive bound. For example, from -5 to 0 Myr by 2 Myr runs at -5, -3
+#' and -1 Myr. With \code{verbose >= 1}, the startup message explains why
+#' the last scheduled time differs from the requested end.
+#' Each selected time runs the simulation modules once.
 #' @param config configuration file for the simulation or configuration object derived from a config file
 #' @param space directory where the all_geo_hab and distance_matrices reside
 #' @param output_directory directory for the simulation output
@@ -58,11 +64,12 @@
 #' If save_state="all", save all time-step.
 #' If save_state="last", saves only last time-step.
 #' If a vector, saves the desired time-steps (e.g. save_state=c(1,3,5))
-#' @param call_observer call observer functions.
-#' If call_observer="all" (default), call all time-steps.
-#' If call_observer=NA, calls the start and end times.
-#' If a number "X", call call_observer at x time-steps equally spaced between start and end steps.
-#' For example, on a simulation with start time of 1 and end time of 20, call_observer=1 calls the observer function at time-steps 1, 11 and 20.
+#' @param call_observer When to call the end-of-step observer.
+#' Use \code{"all"} (the default) for every simulated time-step or \code{NA}
+#' for the first and last. A nonnegative integer requests that many additional
+#' observations spaced across the scheduled steps, up to the number available.
+#' For indices 6, 4, 2 and 0, \code{call_observer = 1} selects 6, 4 and 0.
+#' Changing the observer frequency leaves the simulation schedule unchanged.
 #' @param enable_gc enable gc in case of memory shortages
 #' @param verbose integer value (i.e. 0, 1 ,2 or 3).
 #' If verbose=0, no printed statement.
@@ -175,38 +182,36 @@ run_simulation <- function(
   ######## Call observer to plot or save #######
   #--------------------------------------------#
 
-  # val$config$gen3sis$general$duration$from -> val$vars$start_timestep
-
-  ### when to call the observer
+  # Sample the observer from the schedule without adding simulation steps.
+  steps <- val$vars$steps
+  n <- length(steps)
   if (is.na(call_observer)) {
-    save_steps <- c(
-      val$vars$start_timestep,
-      val$vars$end_timestep
-    )
-  } else if (call_observer == "all") {
-    save_steps <- val$vars$steps
+    save_steps <- unique(steps[c(1L, n)])
+  } else if (call_observer == "all" || n == 1L) {
+    save_steps <- steps
   } else {
-    # TODO we should just specify which timesteps to call the observer
-    steps <- as.integer(call_observer) + 2
-    save_steps <- ceiling(seq(
-      val$vars$start_timestep,
-      val$vars$end_timestep,
-      length.out = steps
-    ))
+    # A numeric request counts observations between the two endpoints.
+    count <- as.integer(call_observer) + 2
+    if (steps[1L] - steps[n] == n - 1L) {
+      # Preserve the existing rounding for consecutive space indices.
+      save_steps <- ceiling(seq(steps[1L], steps[n], length.out = count))
+    } else {
+      # For steps 6, 4, 2, 0 the midpoint index 3 is never visited.
+      # Round the midpoint position 2.5 down to 2, selecting index 4.
+      # Integer division keeps exact positions stable across schedules.
+      count <- min(count, n)
+      positions <- 1L + ((seq_len(count) - 1) * (n - 1)) %/% (count - 1)
+      save_steps <- steps[positions]
+    }
   }
-  # # when to save the species data. +1 is added to tf for matters of timeps jumps between ti and tn
   val$vars$save_steps <- save_steps
 
-  #val$vars$steps <- val$config$gen3sis$general$duration$from:val$config$gen3sis$general$duration$to
-  
-  #
-  #
-  #
   if (!is.na(timestep_restart)) {
     val <- restore_state(val, timestep_restart)
   }
 
   if (verbose >= 1) {
+    report_simulation_times(val$vars$steps, val$data$inputs, val$config$gen3sis$general$duration)
     cat("--- Running simulation --- \n")
   }
 
@@ -220,7 +225,9 @@ run_simulation <- function(
     val$vars$n_new_sp_ti <- 0
     val$vars$n_ext_sp_ti <- 0
     val$vars$n_sp_added_ti <- 0
-    # update ti inside val$vars
+    # Extinction dating needs the last census we actually ran. After a
+    # restart, that census is the one saved in the checkpoint.
+    previous_ti <- val$vars$ti
     val$vars$ti <- ti
     #     #----------------------------------------#
     #     ######## loop setup (simulation.R) #######
@@ -302,7 +309,7 @@ run_simulation <- function(
     }))
     val$vars$n_sp <- length(val$data$all_species)
 
-    val <- update_extinction_times(val$config, val$data, val$vars)
+    val <- update_extinction_times(val$config, val$data, val$vars, previous_ti)
 
     if (verbose>=1){
       cat("step =", ti, ", species alive =", val$vars$n_sp_alive, ", species total =", val$vars$n_sp, "\n")

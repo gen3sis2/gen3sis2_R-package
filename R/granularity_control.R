@@ -235,6 +235,7 @@ empty_cell <- function(cell, environment, all_species_presence, species, config)
 #' \dontrun{
 #' calibrate_granularity(workers = c(4, 8), iterations = 6)
 #' }
+#' @keywords support
 #' @export
 calibrate_granularity <- function(workers = NULL, iterations = 6) {
   # ---- Setup -----
@@ -426,7 +427,6 @@ calibrate_granularity <- function(workers = NULL, iterations = 6) {
     overhead = parallel[order(parallel$workers, match(parallel$loop, loops)), ]
   )
 
-  # (https://stat.ethz.ch/R-manual/R-devel/library/tools/html/userdir.html)
   file <- file.path(tools::R_user_dir("gen3sis2", which = "data"), "granularity_constants.rds")
   dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
   saveRDS(calibration, file)
@@ -567,4 +567,67 @@ granularity_constants <- function(loop, workers) {
     c_parallel = worker_constants$c_parallel,
     c_sh = calibration$c_sh
   ))
+}
+
+
+#' Select between the default and calibrated constants
+#'
+#' @details The constants saved by \code{\link{calibrate_granularity}} can be disabled or deleted.
+#' With \code{delete = TRUE} they are removed permanently.
+#' A new calibration always uses the new constants directly.
+#'
+#' @param use TRUE (default) to use the calibrated constants, FALSE to use the defaults.
+#' @param delete FALSE (default) to keep the calibrated constants, TRUE to delete them
+#'
+#' @return TRUE if the calibrated constants are in use, FALSE for the defaults
+#' @examples
+#' \dontrun{
+#' use_calibrated_constants(FALSE)         # use the defaults, keep the calibrated constants
+#' use_calibrated_constants(TRUE)          # use the calibrated constants
+#' use_calibrated_constants(delete = TRUE) # use the defaults, delete the calibrated constants
+#' }
+#' @seealso \code{\link{calibrate_granularity}}
+#' @keywords support
+#' @export
+use_calibrated_constants <- function(use = TRUE, delete = FALSE) {
+  if (!isTRUE(use) && !isFALSE(use)) {
+    stop("'use' must be TRUE or FALSE")
+  }
+  if (!isTRUE(delete) && !isFALSE(delete)) {
+    stop("'delete' must be TRUE or FALSE")
+  }
+  if (delete) {
+    use <- FALSE
+  }
+
+  directory <- tools::R_user_dir("gen3sis2", which = "data")
+  file <- file.path(directory, "granularity_constants.rds")
+  disabled_file <- file.path(directory, "granularity_constants_disabled.rds")
+
+  if (!file.exists(file) && !file.exists(disabled_file)) {
+    message("No calibrated constants found, the defaults are in use.")
+    return(invisible(FALSE))
+  }
+
+  # Ensure that a newer calibration is not overwritten by an older one
+  if (delete) {
+    unlink(c(file, disabled_file))
+  } else if (use && !file.exists(file)) {
+    file.rename(disabled_file, file)
+  } else if (!use && file.exists(file)) {
+    file.rename(file, disabled_file)
+  }
+
+  if (file.exists(file) != use || (file.exists(disabled_file) && delete)) {
+    stop("Error trying to change file: ", file)
+  }
+
+  if (use) {
+    message("The calibrated constants will be used.")
+  } else if (delete) {
+    message("The calibrated constants were deleted. The defaults will be used.")
+  } else {
+    message("The defaults will be used.")
+  }
+  return(invisible(use))
 }

@@ -363,7 +363,7 @@ share_distance <- function(distance_matrix, profiling = FALSE) {
 #' If verbose=1 (default), print selected plan.
 #' @noRd
 define_cores <- function(cores, verbose = 1) {
-  available_cores <- parallel::detectCores()
+  available_cores <- parallelly::availableCores()
   
   # Select amount of cores used for run
   if (is.null(cores)) {

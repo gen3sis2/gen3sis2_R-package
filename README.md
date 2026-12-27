@@ -72,7 +72,7 @@ Larger simulations may be able to run faster if multiple cores are used.
 To check how many cores your machine has available you can run:
 
 ```
-parallel::detectCores()
+parallelly::availableCores()
 ```
 
 Set cores to the number of cores to be used, or NULL to use all but one of the available cores.

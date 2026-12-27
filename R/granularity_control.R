@@ -245,7 +245,7 @@ calibrate_granularity <- function(workers = NULL, iterations = 6) {
     stop("Iterations must be a positive integer")
   }
 
-  available_workers <- parallel::detectCores()
+  available_workers <- parallelly::availableCores()
   if (available_workers < 2) {
     stop("Only one core detected, therefore only sequential execution is supported on this machine")
   }

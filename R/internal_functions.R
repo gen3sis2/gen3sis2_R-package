@@ -280,10 +280,14 @@ order_lpt <- function(cost) {
   }
   
   assigned_worker <- integer(length(cost))
-  worker_load <- numeric(workers) # sum of work assigned to each worker
+  worker_load <- numeric(workers) # Sum of work assigned to each worker
   
   # Assign work
   for (i in order(cost, decreasing = TRUE, method = "radix")) {
+    if (cost[i] == 0) {
+      break
+    }
+
     # Select worker with smallest load
     worker <- which.min(worker_load)
     
@@ -294,18 +298,23 @@ order_lpt <- function(cost) {
     assigned_worker[i] <- worker
   }
   
-  # Add padding to balance load
-  jobs_per_worker <- tabulate(assigned_worker, workers) # Count jobs per worker
-  necessary_number_of_jobs <- workers * max(jobs_per_worker)
+  # Count jobs per worker
+  jobs_per_worker <- tabulate(assigned_worker, workers)
+  necessary_number_of_jobs <- max(length(cost), workers * max(jobs_per_worker))
   
   # Grow chunk sizes so it matches what future.apply will cut
   while (any(lengths(parallel::splitIndices(necessary_number_of_jobs, workers)) < jobs_per_worker)) {
     necessary_number_of_jobs <- necessary_number_of_jobs + 1
   }
   
-  # Fill chunks with padding
-  padding <- lengths(parallel::splitIndices(necessary_number_of_jobs, workers)) - jobs_per_worker
-  assigned_worker <- c(assigned_worker, rep(seq_len(workers), padding))
+  # Count the free slots of each worker
+  free_slots <- lengths(parallel::splitIndices(necessary_number_of_jobs, workers)) - jobs_per_worker
+
+  # Add padding
+  assigned_worker <- c(assigned_worker, integer(necessary_number_of_jobs - length(cost)))
+
+  # Fill the free slots with the elements without cost first, then with the padding
+  assigned_worker[assigned_worker == 0] <- rep(seq_len(workers), free_slots)
   
   return(order(assigned_worker))
 }

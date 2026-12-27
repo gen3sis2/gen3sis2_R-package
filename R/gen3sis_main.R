@@ -171,8 +171,9 @@ run_simulation <- function(
   val <- init_attribute_ancestor_distribution(val$config, val$data, val$vars)
 
   # Prepare plan for parallelized execution
+  current_plan <- future::plan()
+  on.exit(future::plan(current_plan), add = TRUE) # Restore the plan from before the simulation
   define_cores(cores, verbose)
-  on.exit(future::plan(future::sequential), add = TRUE) # Close sessions after the simulation ends
   on.exit(shared_data$distance <- NULL, add = TRUE) # Clear shared data
   
   # Load R environment into workers so dynamic estimations of granularity control are not skewed

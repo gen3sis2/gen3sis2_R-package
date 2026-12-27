@@ -239,6 +239,8 @@ empty_cell <- function(cell, environment, all_species_presence, species, config)
 #' @export
 calibrate_granularity <- function(workers = NULL, iterations = 6) {
   # ---- Setup -----
+  current_plan <- future::plan(future::sequential)
+  on.exit(future::plan(current_plan), add = TRUE) # Restore the plan from before the calibration
 
   # Ensure iterations is a valid input to avoid creating wrong constants
   if (!is.numeric(iterations) || length(iterations) != 1 || iterations %% 1 != 0 || iterations < 1) {
@@ -249,7 +251,6 @@ calibrate_granularity <- function(workers = NULL, iterations = 6) {
   if (available_workers < 2) {
     stop("Only one core detected, therefore only sequential execution is supported on this machine")
   }
-  on.exit(future::plan(future::sequential), add = TRUE) # Close sessions after calibration
 
   if (is.null(workers)) {
     workers <- c()

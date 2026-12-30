@@ -69,7 +69,13 @@ loop_dispersal <- function(config, data, vars) {
     # Estimate cost
     cost <- estimate_cost(data$all_species, nrow(data$space$coordinates))
 
-    use_sequential <- decide_execution("dispersal", cost, vars$sigma$dispersal, is.null(data$shared_distance), vars$delta_p$dispersal)
+    use_sequential <- decide_execution(
+      "dispersal",
+      cost,
+      vars$sigma$dispersal,
+      data$space$geodynamic && is.null(data$shared_distance),
+      vars$delta_p$dispersal
+    )
   }
 
   if (!use_sequential) {

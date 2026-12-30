@@ -234,14 +234,6 @@ run_simulation <- function(
 
   if (!val$data$space$geodynamic) {
     val <- setup_distance_matrix(val$config, val$data, val$vars)
-
-    # Skip in sequential runs
-    if (future::nbrOfWorkers() > 1) {
-      val$data$shared_distance <- share_distance(
-        val$data$distance_matrix, 
-        val$config$gen3sis$general$profiling
-      )
-    }
   }
 
   # Initialize start values that are updated throughout the simulation for granulartiy control

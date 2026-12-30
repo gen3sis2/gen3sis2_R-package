@@ -106,7 +106,13 @@ loop_ecology <- function(config, data, vars) {
 
   if (future::nbrOfWorkers() > 1) {
     cost <- number_of_species[occupied_cells]
-    use_sequential <- decide_execution("ecology", cost, vars$sigma$ecology, is.null(data$shared_distance), vars$delta_p$ecology)
+    use_sequential <- decide_execution(
+      "ecology",
+      cost,
+      vars$sigma$ecology,
+      data$space$geodynamic && is.null(data$shared_distance),
+      vars$delta_p$ecology
+    )
   }
 
   if (!use_sequential) {

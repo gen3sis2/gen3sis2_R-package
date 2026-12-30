@@ -31,7 +31,13 @@ loop_evolution <- function(config, data, vars) {
   if (future::nbrOfWorkers() > 1) {
     # Estimate cost
     cost <- lengths(lapply(data$all_species, "[[", "abundance"))^2
-    use_sequential <- decide_execution("evolution", cost, vars$sigma$evolution, is.null(data$shared_distance), vars$delta_p$evolution)
+    use_sequential <- decide_execution(
+      "evolution",
+      cost,
+      vars$sigma$evolution,
+      data$space$geodynamic && is.null(data$shared_distance),
+      vars$delta_p$evolution
+    )
   }
 
   if (!use_sequential) {

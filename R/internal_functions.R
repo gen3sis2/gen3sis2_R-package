@@ -382,6 +382,29 @@ define_cores <- function(cores, verbose = 1) {
       cat("Using ", cores, " cores", "\n")
     }
   }
+
+  if (cores > 1) {
+    # Get the available memory in GiB
+    available <- terra::free_RAM() / 1024^2
+
+    # Estimate the needed memory in GiB, based on the peak measured
+    # for a simulation with 5585 cells and 101 time-steps
+    main <- 5
+    worker <- 1.2
+    needed <- main + cores * worker
+    
+    if (needed > available) {
+      possible_cores <- max(1, floor((available - main) / worker))
+      warning(
+        "A large simulation on ", cores, " cores may exceed the available memoy.
+        Consider using cores = ", possible_cores, " instead.
+        With save_state = 'all', the simulation can be resumed if it crashes.",
+        call. = FALSE,
+        immediate. = TRUE
+      )
+    }
+  }
+  
   
   # Select plan
   if (cores == 1) {

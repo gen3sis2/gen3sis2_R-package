@@ -127,7 +127,9 @@ make_summary <- function(config, data, vars, total_runtime, save_file = TRUE) {
                                  ),
     "R-version" = version,
     "OS" = Sys.info()["sysname"],
-    "session-information" = sessionInfo()
+    "cores" = future::nbrOfWorkers(),
+    "session-information" = sessionInfo(),
+    "commit" = utils::packageDescription("gen3sis2")$RemoteSha
   )
 
   # parameters
@@ -169,6 +171,8 @@ write_runtime_statisitics <- function(data, vars, config, total_runtime) {
   print(sessionInfo())
   cat("\n\n System: \n\n")
   print(Sys.info()["sysname"])
+  cat("\n\n Cores: \n\n")
+  print(future::nbrOfWorkers())
   sink()
   close(stat_file)
 }

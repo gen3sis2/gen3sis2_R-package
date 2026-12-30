@@ -239,8 +239,11 @@ empty_cell <- function(cell, environment, all_species_presence, species, config)
 #' @export
 calibrate_granularity <- function(workers = NULL, iterations = 6) {
   # ---- Setup -----
+  # Restore the users settings after the calibration
   current_plan <- future::plan(future::sequential)
-  on.exit(future::plan(current_plan), add = TRUE) # Restore the plan from before the calibration
+  on.exit(future::plan(current_plan), add = TRUE)
+  current_seed <- .GlobalEnv$.Random.seed
+  on.exit(.GlobalEnv$.Random.seed <- current_seed, add = TRUE)
 
   # Ensure iterations is a valid input to avoid creating wrong constants
   if (!is.numeric(iterations) || length(iterations) != 1 || iterations %% 1 != 0 || iterations < 1) {
